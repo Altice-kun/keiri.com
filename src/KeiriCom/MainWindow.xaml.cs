@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using Microsoft.Win32;
 using KeiriCom.Models;
 using KeiriCom.Services;
 
@@ -278,5 +279,56 @@ public partial class MainWindow : Window
     private void YearEnd_Click(object s, RoutedEventArgs e) => Planned("年末調整", "給与・扶養・保険料控除・申告書類の管理を実装予定です。");
     private void Tax_Click(object s, RoutedEventArgs e) => Planned("確定申告・法人税", "個人の確定申告、個人事業主の青色・白色申告、法人税等の申告準備を対象にします。");
     private void Reports_Click(object s, RoutedEventArgs e) => LedgerReports();
-    private void Backup_Click(object s, RoutedEventArgs e) => Planned("バックアップ", "データベースのバックアップ・復元を実装予定です。");
+    private void Backup_Click(object s, RoutedEventArgs e) => DataManagement();
+
+    private void DataManagement()
+    {
+        var panel = new StackPanel { MaxWidth = 620 };
+        var info = new TextBlock
+        {
+            Text = "データベースはこのPCのユーザーデータ領域に保存されています。バックアップは別の場所に保存し、復元前には現在のデータも自動退避します。",
+            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 16)
+        };
+        panel.Children.Add(info);
+        var backup = new Button { Content = "今すぐバックアップ", Height = 36, Margin = new Thickness(0, 0, 0, 8) };
+        var restore = new Button { Content = "バックアップから復元", Height = 36, Margin = new Thickness(0, 0, 0, 18) };
+        var csv = new Button { Content = "CSVにエクスポート", Height = 36, Margin = new Thickness(0, 0, 0, 8) };
+        var excel = new Button { Content = "Excel（.xlsx）にエクスポート", Height = 36, Margin = new Thickness(0, 0, 0, 8) };
+        var pdf = new Button { Content = "PDFにエクスポート", Height = 36 };
+        panel.Children.Add(backup); panel.Children.Add(restore);
+        panel.Children.Add(new TextBlock { Text = "取引データの出力", FontSize = 17, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 10) });
+        panel.Children.Add(csv); panel.Children.Add(excel); panel.Children.Add(pdf);
+
+        backup.Click += (_, _) =>
+        {
+            var dialog = new SaveFileDialog { Title = "バックアップを保存", Filter = "SQLiteデータベース (*.db)|*.db", FileName = $"keiri-backup-{DateTime.Now:yyyyMMdd-HHmmss}.db" };
+            if (dialog.ShowDialog(this) != true) return;
+            try { DataManagementService.CreateBackup(dialog.FileName); MessageBox.Show("バックアップを保存しました。", "完了", MessageBoxButton.OK, MessageBoxImage.Information); }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "バックアップ失敗", MessageBoxButton.OK, MessageBoxImage.Error); }
+        };
+        restore.Click += (_, _) =>
+        {
+            var dialog = new OpenFileDialog { Title = "復元するバックアップを選択", Filter = "SQLiteデータベース (*.db)|*.db|すべてのファイル (*.*)|*.*" };
+            if (dialog.ShowDialog(this) != true) return;
+            if (MessageBox.Show("現在の会計データをバックアップファイルの内容で置き換えます。復元前のデータは自動退避されます。続行しますか？",
+                "復元の確認", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+            try
+            {
+                var safety = DataManagementService.RestoreBackup(dialog.FileName);
+                MessageBox.Show($"復元が完了しました。\n復元前データの退避先：\n{safety}", "復元完了", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "復元失敗", MessageBoxButton.OK, MessageBoxImage.Error); }
+        };
+        void Export(string extension, string filter, Action<IEnumerable<AccountingEntry>, string> action)
+        {
+            var dialog = new SaveFileDialog { Filter = filter, FileName = $"keiri-entries-{DateTime.Now:yyyyMMdd}.{extension}" };
+            if (dialog.ShowDialog(this) != true) return;
+            try { action(_db.Recent(10000).OrderBy(x => x.EntryDate).ThenBy(x => x.Id), dialog.FileName); MessageBox.Show("エクスポートが完了しました。", "完了", MessageBoxButton.OK, MessageBoxImage.Information); }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "出力失敗", MessageBoxButton.OK, MessageBoxImage.Error); }
+        }
+        csv.Click += (_, _) => Export("csv", "CSVファイル (*.csv)|*.csv", DataManagementService.ExportCsv);
+        excel.Click += (_, _) => Export("xlsx", "Excelブック (*.xlsx)|*.xlsx", DataManagementService.ExportExcel);
+        pdf.Click += (_, _) => Export("pdf", "PDFファイル (*.pdf)|*.pdf", DataManagementService.ExportPdf);
+        SetPage("バックアップ・データ出力", "バックアップ・復元・CSV／Excel／PDF出力", panel);
+    }
 }
