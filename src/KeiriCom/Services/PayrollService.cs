@@ -6,7 +6,7 @@ namespace KeiriCom.Services;
 public sealed record EmployeeRecord(long Id, string Name, string Department, long MonthlySalaryYen, bool IsActive);
 public sealed record PayrollRecord(long Id, long EmployeeId, string EmployeeName, string PayPeriod, DateTime PaymentDate,
     long GrossYen, long SocialInsuranceYen, long WithholdingTaxYen, long OtherDeductionsYen, long NetYen);
-public sealed record YearEndRecord(long Id, long EmployeeId, string EmployeeName, int TaxYear, long AnnualSalaryYen,
+public sealed record PayrollMonthSummary(string PayPeriod, int Count, long GrossYen, long SocialInsuranceYen, long WithholdingTaxYen, long OtherDeductionsYen, long NetYen);\npublic sealed record YearEndRecord(long Id, long EmployeeId, string EmployeeName, int TaxYear, long AnnualSalaryYen,
     long ConfirmedAnnualTaxYen, long TotalWithheldYen, long InsuranceDeductionYen, int DependentCount,
     long AdjustmentYen, string Note);
 
@@ -118,12 +118,7 @@ public sealed class PayrollService
     public void AddPayroll(long employeeId, string payPeriod, DateTime paymentDate, long gross,
         long socialInsurance, long withholdingTax, long otherDeductions)
     {
-        if (string.IsNullOrWhiteSpace(payPeriod) || payPeriod.Length != 7 || payPeriod[4] != '-')
-            throw new ArgumentException("対象月は YYYY-MM 形式で指定してください。");
-        if (new[] { gross, socialInsurance, withholdingTax, otherDeductions }.Any(x => x < 0))
-            throw new ArgumentException("金額にマイナスは指定できません。");
-        var net = checked(gross - socialInsurance - withholdingTax - otherDeductions);
-        if (net < 0) throw new ArgumentException("控除合計が総支給額を超えています。");
+        ValidatePayroll(payPeriod, gross, socialInsurance, withholdingTax, otherDeductions, out var net);
         using var db = new SqliteConnection(_connectionString); db.Open();
         using var command = db.CreateCommand();
         command.CommandText = """
@@ -140,6 +135,78 @@ public sealed class PayrollService
         command.Parameters.AddWithValue("$other", otherDeductions);
         command.Parameters.AddWithValue("$net", net);
         command.ExecuteNonQuery();
+    }
+
+
+    public void UpdatePayroll(long id, long employeeId, string payPeriod, DateTime paymentDate, long gross,
+        long socialInsurance, long withholdingTax, long otherDeductions)
+    {
+        ValidatePayroll(payPeriod, gross, socialInsurance, withholdingTax, otherDeductions, out var net);
+        using var db = new SqliteConnection(_connectionString); db.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = """
+            UPDATE Payrolls SET EmployeeId=$employee,PayPeriod=$period,PaymentDate=$date,
+                GrossYen=$gross,SocialInsuranceYen=$insurance,WithholdingTaxYen=$tax,
+                OtherDeductionsYen=$other,NetYen=$net WHERE Id=$id
+            """;
+        BindPayroll(command, employeeId, payPeriod, paymentDate, gross, socialInsurance, withholdingTax, otherDeductions, net);
+        command.Parameters.AddWithValue("$id", id);
+        if (command.ExecuteNonQuery() == 0) throw new InvalidOperationException("編集対象の給与明細が見つかりません。");
+    }
+
+    public void DeletePayroll(long id)
+    {
+        using var db = new SqliteConnection(_connectionString); db.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = "DELETE FROM Payrolls WHERE Id=$id";
+        command.Parameters.AddWithValue("$id", id);
+        if (command.ExecuteNonQuery() == 0) throw new InvalidOperationException("削除対象の給与明細が見つかりません。");
+    }
+
+    public IReadOnlyList<PayrollMonthSummary> GetPayrollMonthlySummary(int year)
+    {
+        using var db = new SqliteConnection(_connectionString); db.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = """
+            SELECT PayPeriod,COUNT(*),SUM(GrossYen),SUM(SocialInsuranceYen),
+                   SUM(WithholdingTaxYen),SUM(OtherDeductionsYen),SUM(NetYen)
+            FROM Payrolls WHERE PayPeriod >= $start AND PayPeriod <= $end
+            GROUP BY PayPeriod ORDER BY PayPeriod
+            """;
+        command.Parameters.AddWithValue("$start", $"{year:D4}-01");
+        command.Parameters.AddWithValue("$end", $"{year:D4}-12");
+        using var reader = command.ExecuteReader();
+        var rows = new List<PayrollMonthSummary>();
+        while (reader.Read())
+            rows.Add(new(reader.GetString(0), reader.GetInt32(1), reader.GetInt64(2), reader.GetInt64(3),
+                reader.GetInt64(4), reader.GetInt64(5), reader.GetInt64(6)));
+        return rows;
+    }
+
+    private static void ValidatePayroll(string payPeriod, long gross, long socialInsurance,
+        long withholdingTax, long otherDeductions, out long net)
+    {
+        if (!DateTime.TryParseExact(payPeriod, "yyyy-MM", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out _))
+            throw new ArgumentException("対象月は YYYY-MM 形式で指定してください。");
+        if (new[] { gross, socialInsurance, withholdingTax, otherDeductions }.Any(x => x < 0))
+            throw new ArgumentException("金額にマイナスは指定できません。");
+        net = checked(gross - socialInsurance - withholdingTax - otherDeductions);
+        if (net < 0) throw new ArgumentException("控除合計が総支給額を超えています。");
+    }
+
+    private static void BindPayroll(SqliteCommand command, long employeeId, string payPeriod,
+        DateTime paymentDate, long gross, long socialInsurance, long withholdingTax,
+        long otherDeductions, long net)
+    {
+        command.Parameters.AddWithValue("$employee", employeeId);
+        command.Parameters.AddWithValue("$period", payPeriod);
+        command.Parameters.AddWithValue("$date", paymentDate.ToString("yyyy-MM-dd"));
+        command.Parameters.AddWithValue("$gross", gross);
+        command.Parameters.AddWithValue("$insurance", socialInsurance);
+        command.Parameters.AddWithValue("$tax", withholdingTax);
+        command.Parameters.AddWithValue("$other", otherDeductions);
+        command.Parameters.AddWithValue("$net", net);
     }
 
     public IReadOnlyList<YearEndRecord> GetYearEndRecords(int year)
