@@ -1,5 +1,5 @@
 #define AppName "keiri.com"
-#define AppVersion "1.0.0"
+#define AppVersion GetEnv("GITHUB_REF_NAME")
 #define AppPublisher "Altice-kun"
 
 [Setup]
