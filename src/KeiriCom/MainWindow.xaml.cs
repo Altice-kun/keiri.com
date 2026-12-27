@@ -12,6 +12,7 @@ namespace KeiriCom;
 public partial class MainWindow : Window
 {
     private readonly AccountingDatabase _db = new();
+    private readonly PayrollService _payroll = new();
     private TaxpayerType _profile = TaxpayerType.Individual;
 
     public MainWindow()
@@ -263,6 +264,171 @@ public partial class MainWindow : Window
         return grid;
     }
 
+    private void PayrollManagement()
+    {
+        var year = DateTime.Today.Year;
+        var tabs = new TabControl();
+
+        // 従業員管理
+        var employeePanel = new DockPanel { Margin = new Thickness(8) };
+        var employeeEditor = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
+        employeeEditor.Children.Add(new TextBlock { Text = "従業員の登録", FontSize = 17, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) });
+        var employeeInputs = new WrapPanel();
+        var employeeName = new TextBox { Width = 180, Height = 30, Margin = new Thickness(0, 0, 8, 8), ToolTip = "氏名" };
+        var department = new TextBox { Width = 150, Height = 30, Margin = new Thickness(0, 0, 8, 8), ToolTip = "部署・所属（任意）" };
+        var monthlySalary = new TextBox { Width = 140, Height = 30, Margin = new Thickness(0, 0, 8, 8), ToolTip = "月額基本給（円）" };
+        var addEmployee = new Button { Content = "従業員を登録", MinWidth = 110, Height = 30, Margin = new Thickness(0, 0, 8, 8) };
+        employeeInputs.Children.Add(employeeName); employeeInputs.Children.Add(department);
+        employeeInputs.Children.Add(monthlySalary); employeeInputs.Children.Add(addEmployee);
+        employeeEditor.Children.Add(employeeInputs);
+        DockPanel.SetDock(employeeEditor, Dock.Top); employeePanel.Children.Add(employeeEditor);
+        var employeeGrid = CreateReportGrid(("ID", "Id", "N0"), ("氏名", "Name", null),
+            ("部署", "Department", null), ("月額基本給", "MonthlySalaryYen", "N0 円"), ("在籍", "IsActive", null));
+        employeePanel.Children.Add(employeeGrid);
+        void RefreshEmployees()
+        {
+            employeeGrid.ItemsSource = _payroll.GetEmployees();
+        }
+        addEmployee.Click += (_, _) =>
+        {
+            if (string.IsNullOrWhiteSpace(employeeName.Text) ||
+                !long.TryParse(monthlySalary.Text.Replace(",", "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var salary) || salary < 0)
+            {
+                MessageBox.Show("氏名と0以上の月額基本給を入力してください。", "入力エラー", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            try
+            {
+                _payroll.AddEmployee(employeeName.Text, department.Text, salary);
+                employeeName.Clear(); department.Clear(); monthlySalary.Clear(); RefreshEmployees();
+            }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "登録失敗", MessageBoxButton.OK, MessageBoxImage.Error); }
+        };
+        var employeeActions = new Button { Content = "選択従業員の在籍／退職を切替", Height = 32, Margin = new Thickness(0, 10, 0, 0) };
+        employeeActions.Click += (_, _) =>
+        {
+            if (employeeGrid.SelectedItem is not EmployeeRecord selected)
+            { MessageBox.Show("従業員を選択してください。"); return; }
+            try { _payroll.SetEmployeeActive(selected.Id, !selected.IsActive); RefreshEmployees(); }
+            catch (Exception ex) { MessageBox.Show(ex.Message); }
+        };
+        DockPanel.SetDock(employeeActions, Dock.Bottom); employeePanel.Children.Add(employeeActions);
+        RefreshEmployees();
+        tabs.Items.Add(new TabItem { Header = "従業員管理", Content = employeePanel });
+
+        // 給与計算・明細
+        var payrollPanel = new DockPanel { Margin = new Thickness(8) };
+        var payrollEditor = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
+        payrollEditor.Children.Add(new TextBlock { Text = "給与明細の登録", FontSize = 17, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) });
+        var payrollInputs = new WrapPanel();
+        var employeeSelect = new ComboBox { Width = 180, Height = 30, Margin = new Thickness(0, 0, 8, 8), DisplayMemberPath = "Name", SelectedValuePath = "Id" };
+        var payPeriod = new TextBox { Width = 95, Height = 30, Text = DateTime.Today.ToString("yyyy-MM"), Margin = new Thickness(0, 0, 8, 8), ToolTip = "対象月 YYYY-MM" };
+        var paymentDate = new DatePicker { Width = 135, SelectedDate = DateTime.Today, Margin = new Thickness(0, 0, 8, 8) };
+        TextBox AmountBox(string tip) => new() { Width = 115, Height = 30, Margin = new Thickness(0, 0, 8, 8), ToolTip = tip };
+        var gross = AmountBox("総支給額（円）");
+        var socialInsurance = AmountBox("社会保険料（円）");
+        var withholding = AmountBox("源泉徴収税額（円・確認値）");
+        var otherDeductions = AmountBox("その他控除（円）");
+        var addPayroll = new Button { Content = "給与明細を保存", MinWidth = 120, Height = 30, Margin = new Thickness(0, 0, 8, 8) };
+        foreach (var control in new UIElement[] { employeeSelect, payPeriod, paymentDate, gross, socialInsurance, withholding, otherDeductions, addPayroll })
+            payrollInputs.Children.Add(control);
+        payrollEditor.Children.Add(payrollInputs);
+        payrollEditor.Children.Add(new TextBlock { Text = "手取り額は総支給額から各控除を差し引いて算出します。源泉徴収税額・社会保険料は法定額を自動推定せず、給与計算資料で確認した金額を入力してください。",
+            TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DimGray, Margin = new Thickness(0, 0, 0, 8) });
+        DockPanel.SetDock(payrollEditor, Dock.Top); payrollPanel.Children.Add(payrollEditor);
+        var payrollGrid = CreateReportGrid(("支給日", "PaymentDate", "yyyy/MM/dd"), ("対象月", "PayPeriod", null),
+            ("従業員", "EmployeeName", null), ("総支給", "GrossYen", "N0 円"),
+            ("社会保険", "SocialInsuranceYen", "N0 円"), ("源泉税", "WithholdingTaxYen", "N0 円"),
+            ("その他控除", "OtherDeductionsYen", "N0 円"), ("差引支給", "NetYen", "N0 円"));
+        payrollPanel.Children.Add(payrollGrid);
+        void RefreshPayroll()
+        {
+            employeeSelect.ItemsSource = _payroll.GetEmployees(false);
+            payrollGrid.ItemsSource = _payroll.GetPayrolls(year);
+        }
+        addPayroll.Click += (_, _) =>
+        {
+            if (employeeSelect.SelectedValue is not long employeeId ||
+                paymentDate.SelectedDate is not DateTime paid ||
+                !long.TryParse(gross.Text.Replace(",", "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var g) ||
+                !long.TryParse(socialInsurance.Text.Replace(",", "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var si) ||
+                !long.TryParse(withholding.Text.Replace(",", "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var tax) ||
+                !long.TryParse(otherDeductions.Text.Replace(",", "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var other))
+            {
+                MessageBox.Show("従業員・支給日・各金額を正しく入力してください。金額欄は0以上の整数です。", "入力エラー", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            try
+            {
+                _payroll.AddPayroll(employeeId, payPeriod.Text.Trim(), paid, g, si, tax, other);
+                gross.Clear(); socialInsurance.Clear(); withholding.Clear(); otherDeductions.Clear();
+                RefreshPayroll();
+            }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "給与登録失敗", MessageBoxButton.OK, MessageBoxImage.Error); }
+        };
+        RefreshPayroll();
+        tabs.Items.Add(new TabItem { Header = "給与明細", Content = payrollPanel });
+
+        // 年末調整の入力・精算記録
+        var yearEndPanel = new DockPanel { Margin = new Thickness(8) };
+        var yearEndEditor = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
+        yearEndEditor.Children.Add(new TextBlock { Text = "年末調整データ", FontSize = 17, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) });
+        var yearEndInputs = new WrapPanel();
+        var yearEndEmployee = new ComboBox { Width = 180, Height = 30, Margin = new Thickness(0, 0, 8, 8), DisplayMemberPath = "Name", SelectedValuePath = "Id" };
+        var taxYear = new TextBox { Width = 75, Height = 30, Text = year.ToString(), Margin = new Thickness(0, 0, 8, 8), ToolTip = "対象年" };
+        TextBox YearEndAmount(string tip) => new() { Width = 125, Height = 30, Margin = new Thickness(0, 0, 8, 8), ToolTip = tip };
+        var annualSalary = YearEndAmount("年間給与収入（円）");
+        var confirmedAnnualTax = YearEndAmount("確認済み年税額（円）");
+        var totalWithheld = YearEndAmount("年間源泉徴収合計（円）");
+        var insuranceDeduction = YearEndAmount("保険料控除額（円）");
+        var dependents = new TextBox { Width = 75, Height = 30, Margin = new Thickness(0, 0, 8, 8), ToolTip = "扶養人数" };
+        var yearEndNote = new TextBox { Width = 180, Height = 30, Margin = new Thickness(0, 0, 8, 8), ToolTip = "確認メモ（任意）" };
+        var saveYearEnd = new Button { Content = "年末調整データを保存", MinWidth = 150, Height = 30, Margin = new Thickness(0, 0, 8, 8) };
+        foreach (var control in new UIElement[] { yearEndEmployee, taxYear, annualSalary, confirmedAnnualTax, totalWithheld, insuranceDeduction, dependents, yearEndNote, saveYearEnd })
+            yearEndInputs.Children.Add(control);
+        yearEndEditor.Children.Add(yearEndInputs);
+        yearEndEditor.Children.Add(new TextBlock { Text = "確認済み年税額を入力して、年間源泉徴収額との差額を記録します。正の差額は追加徴収、負の差額は還付方向です。税額自体の算出・控除判定・申告書作成はこの段階では行いません。",
+            TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DimGray, Margin = new Thickness(0, 0, 0, 8) });
+        DockPanel.SetDock(yearEndEditor, Dock.Top); yearEndPanel.Children.Add(yearEndEditor);
+        var yearEndGrid = CreateReportGrid(("従業員", "EmployeeName", null), ("対象年", "TaxYear", null),
+            ("年間給与", "AnnualSalaryYen", "N0 円"), ("確認済み年税額", "ConfirmedAnnualTaxYen", "N0 円"),
+            ("源泉徴収合計", "TotalWithheldYen", "N0 円"), ("保険料控除", "InsuranceDeductionYen", "N0 円"),
+            ("扶養人数", "DependentCount", "N0"), ("精算差額", "AdjustmentYen", "N0 円"), ("メモ", "Note", null));
+        yearEndPanel.Children.Add(yearEndGrid);
+        void RefreshYearEnd()
+        {
+            yearEndEmployee.ItemsSource = _payroll.GetEmployees(false);
+            if (int.TryParse(taxYear.Text, out var selectedYear))
+                yearEndGrid.ItemsSource = _payroll.GetYearEndRecords(selectedYear);
+        }
+        saveYearEnd.Click += (_, _) =>
+        {
+            if (yearEndEmployee.SelectedValue is not long employeeId ||
+                !int.TryParse(taxYear.Text.Trim(), out var selectedYear) || selectedYear < 2000 || selectedYear > 2100 ||
+                !long.TryParse(annualSalary.Text.Replace(",", "").Trim(), out var salary) ||
+                !long.TryParse(confirmedAnnualTax.Text.Replace(",", "").Trim(), out var tax) ||
+                !long.TryParse(totalWithheld.Text.Replace(",", "").Trim(), out var withheld) ||
+                !long.TryParse(insuranceDeduction.Text.Replace(",", "").Trim(), out var insurance) ||
+                !int.TryParse(dependents.Text.Trim(), out var dependentCount))
+            {
+                MessageBox.Show("対象従業員・対象年・金額・扶養人数を正しく入力してください。", "入力エラー", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            try
+            {
+                _payroll.SaveYearEnd(employeeId, selectedYear, salary, tax, withheld, insurance, dependentCount, yearEndNote.Text);
+                RefreshYearEnd();
+                MessageBox.Show("年末調整データを保存しました。税額の正確性は入力元資料で確認してください。", "保存完了", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "保存失敗", MessageBoxButton.OK, MessageBoxImage.Error); }
+        };
+        taxYear.TextChanged += (_, _) => RefreshYearEnd();
+        RefreshYearEnd();
+        tabs.Items.Add(new TabItem { Header = "年末調整", Content = yearEndPanel });
+
+        SetPage("給与・年末調整", $"{_profile.ToJapanese()}向け｜従業員・給与明細・年末調整データ", tabs);
+    }
+
     private void Planned(string title, string description)
     {
         var panel = new StackPanel();
@@ -276,7 +442,7 @@ public partial class MainWindow : Window
 
     private void Dashboard_Click(object s, RoutedEventArgs e) => Dashboard();
     private void Entries_Click(object s, RoutedEventArgs e) => Entries();
-    private void YearEnd_Click(object s, RoutedEventArgs e) => Planned("年末調整", "給与・扶養・保険料控除・申告書類の管理を実装予定です。");
+    private void YearEnd_Click(object s, RoutedEventArgs e) => PayrollManagement();
     private void Tax_Click(object s, RoutedEventArgs e) => Planned("確定申告・法人税", "個人の確定申告、個人事業主の青色・白色申告、法人税等の申告準備を対象にします。");
     private void Reports_Click(object s, RoutedEventArgs e) => LedgerReports();
     private void Backup_Click(object s, RoutedEventArgs e) => DataManagement();
