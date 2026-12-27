@@ -340,12 +340,61 @@ public partial class MainWindow : Window
             ("従業員", "EmployeeName", null), ("総支給", "GrossYen", "N0 円"),
             ("社会保険", "SocialInsuranceYen", "N0 円"), ("源泉税", "WithholdingTaxYen", "N0 円"),
             ("その他控除", "OtherDeductionsYen", "N0 円"), ("差引支給", "NetYen", "N0 円"));
+        var payrollActions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 8) };
+        var updatePayroll = new Button { Content = "選択明細を編集内容で更新", Height = 32, Margin = new Thickness(0, 0, 8, 0) };
+        var deletePayroll = new Button { Content = "選択明細を削除", Height = 32, Margin = new Thickness(0, 0, 8, 0) };
+        var payrollSummary = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8), Foreground = Brushes.DimGray };
+        payrollPanel.Children.Add(payrollSummary);
+        DockPanel.SetDock(payrollSummary, Dock.Top);
+        payrollActions.Children.Add(updatePayroll);
+        payrollActions.Children.Add(deletePayroll);
+        DockPanel.SetDock(payrollActions, Dock.Bottom);
+        payrollPanel.Children.Add(payrollActions);
         payrollPanel.Children.Add(payrollGrid);
         void RefreshPayroll()
         {
             employeeSelect.ItemsSource = _payroll.GetEmployees(false);
             payrollGrid.ItemsSource = _payroll.GetPayrolls(year);
+            var summaries = _payroll.GetPayrollMonthlySummary(year);
+            var grossTotal = summaries.Sum(x => x.GrossYen);
+            var netTotal = summaries.Sum(x => x.NetYen);
+            payrollSummary.Text = $"{year}年集計：総支給 {grossTotal:N0}円 ／ 差引支給 {netTotal:N0}円 ／ {summaries.Sum(x => x.Count)}件" +
+                (summaries.Count == 0 ? "（データなし）" : Environment.NewLine + string.Join("　", summaries.Select(x => $"{x.PayPeriod}: {x.GrossYen:N0}円 / 手取り{x.NetYen:N0}円")));
         }
+        void FillPayrollEditor(PayrollRecord selected)
+        {
+            employeeSelect.SelectedValue = selected.EmployeeId;
+            payPeriod.Text = selected.PayPeriod;
+            paymentDate.SelectedDate = selected.PaymentDate;
+            gross.Text = selected.GrossYen.ToString(CultureInfo.InvariantCulture);
+            socialInsurance.Text = selected.SocialInsuranceYen.ToString(CultureInfo.InvariantCulture);
+            withholding.Text = selected.WithholdingTaxYen.ToString(CultureInfo.InvariantCulture);
+            otherDeductions.Text = selected.OtherDeductionsYen.ToString(CultureInfo.InvariantCulture);
+        }
+        payrollGrid.SelectionChanged += (_, _) =>
+        {
+            if (payrollGrid.SelectedItem is PayrollRecord selected) FillPayrollEditor(selected);
+        };
+        updatePayroll.Click += (_, _) =>
+        {
+            if (payrollGrid.SelectedItem is not PayrollRecord selected ||
+                employeeSelect.SelectedValue is not long employeeId || paymentDate.SelectedDate is not DateTime paid ||
+                !long.TryParse(gross.Text.Replace(",", "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var g) ||
+                !long.TryParse(socialInsurance.Text.Replace(",", "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var si) ||
+                !long.TryParse(withholding.Text.Replace(",", "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var tax) ||
+                !long.TryParse(otherDeductions.Text.Replace(",", "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var other))
+            { MessageBox.Show("一覧から給与明細を選択し、各項目を正しく入力してください。"); return; }
+            try { _payroll.UpdatePayroll(selected.Id, employeeId, payPeriod.Text.Trim(), paid, g, si, tax, other); RefreshPayroll(); MessageBox.Show("給与明細を更新しました。"); }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "更新失敗", MessageBoxButton.OK, MessageBoxImage.Error); }
+        };
+        deletePayroll.Click += (_, _) =>
+        {
+            if (payrollGrid.SelectedItem is not PayrollRecord selected) { MessageBox.Show("削除する給与明細を選択してください。"); return; }
+            if (MessageBox.Show($"{selected.EmployeeName}・{selected.PayPeriod}の給与明細を削除しますか？", "削除確認",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+            try { _payroll.DeletePayroll(selected.Id); RefreshPayroll(); }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "削除失敗", MessageBoxButton.OK, MessageBoxImage.Error); }
+        };
         addPayroll.Click += (_, _) =>
         {
             if (employeeSelect.SelectedValue is not long employeeId ||
