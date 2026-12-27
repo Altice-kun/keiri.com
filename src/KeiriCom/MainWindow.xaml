@@ -1,0 +1,39 @@
+<Window x:Class="KeiriCom.MainWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="keiri.com" Height="760" Width="1120" MinHeight="620" MinWidth="900"
+ WindowStartupLocation="CenterScreen" Background="{StaticResource PageBrush}">
+ <Grid>
+  <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+  <Border Background="#172033" Padding="18">
+   <DockPanel>
+    <StackPanel DockPanel.Dock="Top">
+     <TextBlock Text="keiri.com" Foreground="White" FontSize="25" FontWeight="Bold" Margin="0,8,0,4"/>
+     <TextBlock Text="会計・税務デスクトップ" Foreground="#AAB6CC" FontSize="12" Margin="0,0,0,25"/>
+     <TextBlock Text="利用者区分" Foreground="#AAB6CC"/>
+     <ComboBox x:Name="ProfileCombo" SelectionChanged="ProfileCombo_SelectionChanged" Margin="0,7,0,22">
+      <ComboBoxItem Content="個人" Tag="Individual" IsSelected="True"/>
+      <ComboBoxItem Content="個人事業主" Tag="SoleProprietor"/>
+      <ComboBoxItem Content="法人" Tag="Corporation"/>
+      <ComboBoxItem Content="企業" Tag="Enterprise"/>
+     </ComboBox>
+     <Button Content="ダッシュボード" HorizontalContentAlignment="Left" Click="Dashboard_Click"/>
+     <Button Content="収入・支出" HorizontalContentAlignment="Left" Background="Transparent" Click="Entries_Click"/>
+     <Button Content="年末調整" HorizontalContentAlignment="Left" Background="Transparent" Click="YearEnd_Click"/>
+     <Button Content="確定申告・法人税" HorizontalContentAlignment="Left" Background="Transparent" Click="Tax_Click"/>
+     <Button Content="帳簿・レポート" HorizontalContentAlignment="Left" Background="Transparent" Click="Reports_Click"/>
+     <Button Content="バックアップ" HorizontalContentAlignment="Left" Background="Transparent" Click="Backup_Click"/>
+    </StackPanel>
+    <TextBlock DockPanel.Dock="Bottom" Text="v1.0.0 | ローカル保存" Foreground="#8190AA" FontSize="11"/>
+   </DockPanel>
+  </Border>
+  <Grid Grid.Column="1" Margin="28">
+   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+   <StackPanel Margin="0,0,0,20">
+    <TextBlock x:Name="PageTitle" Text="ダッシュボード" FontSize="28" FontWeight="Bold" Foreground="#172033"/>
+    <TextBlock x:Name="PageSubtitle" Text="会計と税務タスクをまとめて管理します。" Foreground="#667085" Margin="0,6,0,0"/>
+   </StackPanel>
+   <ContentControl x:Name="PageContent" Grid.Row="1"/>
+  </Grid>
+ </Grid>
+</Window>
