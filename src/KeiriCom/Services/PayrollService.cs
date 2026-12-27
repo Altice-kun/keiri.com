@@ -6,7 +6,8 @@ namespace KeiriCom.Services;
 public sealed record EmployeeRecord(long Id, string Name, string Department, long MonthlySalaryYen, bool IsActive);
 public sealed record PayrollRecord(long Id, long EmployeeId, string EmployeeName, string PayPeriod, DateTime PaymentDate,
     long GrossYen, long SocialInsuranceYen, long WithholdingTaxYen, long OtherDeductionsYen, long NetYen);
-public sealed record PayrollAnnualTotals(long EmployeeId, int TaxYear, int PayrollCount, long GrossYen, long SocialInsuranceYen, long WithholdingTaxYen, long OtherDeductionsYen, long NetYen);\npublic sealed record PayrollMonthSummary(string PayPeriod, int Count, long GrossYen, long SocialInsuranceYen, long WithholdingTaxYen, long OtherDeductionsYen, long NetYen);
+public sealed record PayrollAnnualTotals(long EmployeeId, int TaxYear, int PayrollCount, long GrossYen, long SocialInsuranceYen, long WithholdingTaxYen, long OtherDeductionsYen, long NetYen);
+public sealed record PayrollMonthSummary(string PayPeriod, int Count, long GrossYen, long SocialInsuranceYen, long WithholdingTaxYen, long OtherDeductionsYen, long NetYen);
 public sealed record YearEndRecord(long Id, long EmployeeId, string EmployeeName, int TaxYear, long AnnualSalaryYen,
     long ConfirmedAnnualTaxYen, long TotalWithheldYen, long InsuranceDeductionYen, int DependentCount,
     long AdjustmentYen, string Note);
