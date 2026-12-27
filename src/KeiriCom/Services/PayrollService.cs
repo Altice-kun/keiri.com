@@ -6,7 +6,7 @@ namespace KeiriCom.Services;
 public sealed record EmployeeRecord(long Id, string Name, string Department, long MonthlySalaryYen, bool IsActive);
 public sealed record PayrollRecord(long Id, long EmployeeId, string EmployeeName, string PayPeriod, DateTime PaymentDate,
     long GrossYen, long SocialInsuranceYen, long WithholdingTaxYen, long OtherDeductionsYen, long NetYen);
-public sealed record PayrollMonthSummary(string PayPeriod, int Count, long GrossYen, long SocialInsuranceYen, long WithholdingTaxYen, long OtherDeductionsYen, long NetYen);
+public sealed record PayrollAnnualTotals(long EmployeeId, int TaxYear, int PayrollCount, long GrossYen, long SocialInsuranceYen, long WithholdingTaxYen, long OtherDeductionsYen, long NetYen);\npublic sealed record PayrollMonthSummary(string PayPeriod, int Count, long GrossYen, long SocialInsuranceYen, long WithholdingTaxYen, long OtherDeductionsYen, long NetYen);
 public sealed record YearEndRecord(long Id, long EmployeeId, string EmployeeName, int TaxYear, long AnnualSalaryYen,
     long ConfirmedAnnualTaxYen, long TotalWithheldYen, long InsuranceDeductionYen, int DependentCount,
     long AdjustmentYen, string Note);
@@ -208,6 +208,28 @@ public sealed class PayrollService
         command.Parameters.AddWithValue("$tax", withholdingTax);
         command.Parameters.AddWithValue("$other", otherDeductions);
         command.Parameters.AddWithValue("$net", net);
+    }
+
+
+    public PayrollAnnualTotals GetPayrollAnnualTotals(long employeeId, int year)
+    {
+        if (year < 2000 || year > 2100) throw new ArgumentOutOfRangeException(nameof(year));
+        using var db = new SqliteConnection(_connectionString); db.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = """
+            SELECT COUNT(*),COALESCE(SUM(GrossYen),0),COALESCE(SUM(SocialInsuranceYen),0),
+                   COALESCE(SUM(WithholdingTaxYen),0),COALESCE(SUM(OtherDeductionsYen),0),
+                   COALESCE(SUM(NetYen),0)
+            FROM Payrolls
+            WHERE EmployeeId=$employee AND PayPeriod >= $start AND PayPeriod <= $end
+            """;
+        command.Parameters.AddWithValue("$employee", employeeId);
+        command.Parameters.AddWithValue("$start", $"{year:D4}-01");
+        command.Parameters.AddWithValue("$end", $"{year:D4}-12");
+        using var reader = command.ExecuteReader();
+        if (!reader.Read()) throw new InvalidOperationException("給与データを集計できませんでした。");
+        return new PayrollAnnualTotals(employeeId, year, reader.GetInt32(0), reader.GetInt64(1),
+            reader.GetInt64(2), reader.GetInt64(3), reader.GetInt64(4), reader.GetInt64(5));
     }
 
     public IReadOnlyList<YearEndRecord> GetYearEndRecords(int year)
