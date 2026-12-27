@@ -432,8 +432,9 @@ public partial class MainWindow : Window
         var insuranceDeduction = YearEndAmount("保険料控除額（円）");
         var dependents = new TextBox { Width = 75, Height = 30, Margin = new Thickness(0, 0, 8, 8), ToolTip = "扶養人数" };
         var yearEndNote = new TextBox { Width = 180, Height = 30, Margin = new Thickness(0, 0, 8, 8), ToolTip = "確認メモ（任意）" };
+        var importPayrollTotals = new Button { Content = "給与データから年間金額を集計", MinWidth = 190, Height = 30, Margin = new Thickness(0, 0, 8, 8) };
         var saveYearEnd = new Button { Content = "年末調整データを保存", MinWidth = 150, Height = 30, Margin = new Thickness(0, 0, 8, 8) };
-        foreach (var control in new UIElement[] { yearEndEmployee, taxYear, annualSalary, confirmedAnnualTax, totalWithheld, insuranceDeduction, dependents, yearEndNote, saveYearEnd })
+        foreach (var control in new UIElement[] { yearEndEmployee, taxYear, annualSalary, confirmedAnnualTax, totalWithheld, insuranceDeduction, dependents, yearEndNote, importPayrollTotals, saveYearEnd })
             yearEndInputs.Children.Add(control);
         yearEndEditor.Children.Add(yearEndInputs);
         yearEndEditor.Children.Add(new TextBlock { Text = "確認済み年税額を入力して、年間源泉徴収額との差額を記録します。正の差額は追加徴収、負の差額は還付方向です。税額自体の算出・控除判定・申告書作成はこの段階では行いません。",
@@ -450,6 +451,30 @@ public partial class MainWindow : Window
             if (int.TryParse(taxYear.Text, out var selectedYear))
                 yearEndGrid.ItemsSource = _payroll.GetYearEndRecords(selectedYear);
         }
+        importPayrollTotals.Click += (_, _) =>
+        {
+            if (yearEndEmployee.SelectedValue is not long employeeId ||
+                !int.TryParse(taxYear.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var selectedYear) ||
+                selectedYear < 2000 || selectedYear > 2100)
+            {
+                MessageBox.Show("従業員と対象年を選択してください。", "入力確認", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            try
+            {
+                var totals = _payroll.GetPayrollAnnualTotals(employeeId, selectedYear);
+                if (totals.PayrollCount == 0)
+                {
+                    MessageBox.Show($"{selectedYear}年の給与明細は登録されていません。", "集計結果", MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
+                annualSalary.Text = totals.GrossYen.ToString(CultureInfo.InvariantCulture);
+                totalWithheld.Text = totals.WithholdingTaxYen.ToString(CultureInfo.InvariantCulture);
+                MessageBox.Show($"{selectedYear}年の給与明細 {totals.PayrollCount}件を集計しました。\\n年間給与収入：{totals.GrossYen:N0}円\\n源泉徴収税額合計：{totals.WithholdingTaxYen:N0}円\\n社会保険料控除の入力欄は自動変更していません。別途、控除証明書等で確認してください。",
+                    "給与データ集計", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "集計失敗", MessageBoxButton.OK, MessageBoxImage.Error); }
+        };
         saveYearEnd.Click += (_, _) =>
         {
             if (yearEndEmployee.SelectedValue is not long employeeId ||
