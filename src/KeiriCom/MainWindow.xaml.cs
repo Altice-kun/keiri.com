@@ -512,16 +512,16 @@ public partial class MainWindow : Window
                         ? $"還付方向 {Math.Abs(record.AdjustmentYen):N0} 円"
                         : "差額なし";
                 var previewText =
-                    $"源泉徴収票 作成準備プレビュー（{selectedYear}年分）\\n" +
-                    $"【受給者情報】\\n氏名：{record.EmployeeName}\\n所属：{employee.Department}\\n" +
-                    $"【年末調整・給与集計】\\n年間給与収入：{record.AnnualSalaryYen:N0} 円\\n" +
-                    $"年間源泉徴収税額：{record.TotalWithheldYen:N0} 円\\n" +
-                    $"確認済み年税額：{record.ConfirmedAnnualTaxYen:N0} 円\\n" +
-                    $"年末調整差額：{adjustmentText}\\n" +
-                    $"保険料控除入力額：{record.InsuranceDeductionYen:N0} 円\\n扶養人数入力値：{record.DependentCount} 人\\n" +
-                    $"確認メモ：{(string.IsNullOrWhiteSpace(record.Note) ? "（なし）" : record.Note)}\\n\\n" +
-                    "【未登録・未確認の項目】\\n" + string.Join("\\n", missing.Select(x => "・" + x)) +
-                    "\\n\\n注意：これは登録済みデータの確認用プレビューです。国税庁の法定様式そのものではなく、税額計算・控除判定・提出用帳票としての正確性を保証しません。";
+                    $"源泉徴収票 作成準備プレビュー（{selectedYear}年分）\n" +
+                    $"【受給者情報】\n氏名：{record.EmployeeName}\n所属：{employee.Department}\n" +
+                    $"【年末調整・給与集計】\n年間給与収入：{record.AnnualSalaryYen:N0} 円\n" +
+                    $"年間源泉徴収税額：{record.TotalWithheldYen:N0} 円\n" +
+                    $"確認済み年税額：{record.ConfirmedAnnualTaxYen:N0} 円\n" +
+                    $"年末調整差額：{adjustmentText}\n" +
+                    $"保険料控除入力額：{record.InsuranceDeductionYen:N0} 円\n扶養人数入力値：{record.DependentCount} 人\n" +
+                    $"確認メモ：{(string.IsNullOrWhiteSpace(record.Note) ? "（なし）" : record.Note)}\n\n" +
+                    "【未登録・未確認の項目】\n" + string.Join("\n", missing.Select(x => "・" + x)) +
+                    "\n\n注意：これは登録済みデータの確認用プレビューです。国税庁の法定様式そのものではなく、税額計算・控除判定・提出用帳票としての正確性を保証しません。";
                 var previewWindow = new Window
                 {
                     Title = $"源泉徴収票プレビュー - {record.EmployeeName} ({selectedYear}年)",
@@ -531,7 +531,7 @@ public partial class MainWindow : Window
                     MinWidth = 560,
                     MinHeight = 500,
                     WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                    Content = new DockPanel
+                    Content = new StackPanel { Orientation = Orientation.Vertical
                     {
                         Margin = new Thickness(16),
                         Children =
