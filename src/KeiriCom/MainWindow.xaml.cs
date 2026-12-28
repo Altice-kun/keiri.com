@@ -531,7 +531,7 @@ public partial class MainWindow : Window
                     MinWidth = 560,
                     MinHeight = 500,
                     WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                    Content = new StackPanel { Orientation = Orientation.Vertical
+                    Content = new DockPanel
                     {
                         Margin = new Thickness(16),
                         Children =
