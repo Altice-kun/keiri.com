@@ -434,7 +434,8 @@ public partial class MainWindow : Window
         var yearEndNote = new TextBox { Width = 180, Height = 30, Margin = new Thickness(0, 0, 8, 8), ToolTip = "確認メモ（任意）" };
         var importPayrollTotals = new Button { Content = "給与データから年間金額を集計", MinWidth = 190, Height = 30, Margin = new Thickness(0, 0, 8, 8) };
         var saveYearEnd = new Button { Content = "年末調整データを保存", MinWidth = 150, Height = 30, Margin = new Thickness(0, 0, 8, 8) };
-        foreach (var control in new UIElement[] { yearEndEmployee, taxYear, annualSalary, confirmedAnnualTax, totalWithheld, insuranceDeduction, dependents, yearEndNote, importPayrollTotals, saveYearEnd })
+        var previewWithholding = new Button { Content = "源泉徴収票プレビュー", MinWidth = 155, Height = 30, Margin = new Thickness(0, 0, 8, 8) };
+        foreach (var control in new UIElement[] { yearEndEmployee, taxYear, annualSalary, confirmedAnnualTax, totalWithheld, insuranceDeduction, dependents, yearEndNote, importPayrollTotals, saveYearEnd, previewWithholding })
             yearEndInputs.Children.Add(control);
         yearEndEditor.Children.Add(yearEndInputs);
         yearEndEditor.Children.Add(new TextBlock { Text = "確認済み年税額を入力して、年間源泉徴収額との差額を記録します。正の差額は追加徴収、負の差額は還付方向です。税額自体の算出・控除判定・申告書作成はこの段階では行いません。",
@@ -475,6 +476,97 @@ public partial class MainWindow : Window
             }
             catch (Exception ex) { MessageBox.Show(ex.Message, "集計失敗", MessageBoxButton.OK, MessageBoxImage.Error); }
         };
+        previewWithholding.Click += (_, _) =>
+        {
+            if (yearEndEmployee.SelectedValue is not long employeeId ||
+                !int.TryParse(taxYear.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var selectedYear) ||
+                selectedYear < 2000 || selectedYear > 2100)
+            {
+                MessageBox.Show("従業員と対象年を選択してください。", "入力確認", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            try
+            {
+                var employee = _payroll.GetEmployees().FirstOrDefault(x => x.Id == employeeId);
+                var record = _payroll.GetYearEndRecord(employeeId, selectedYear);
+                if (employee is null || record is null)
+                {
+                    MessageBox.Show("先に年末調整データを保存してください。", "プレビュー不可", MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
+
+                var missing = new[]
+                {
+                    "支払者の所在地・名称・法人番号",
+                    "受給者の住所・生年月日・個人番号",
+                    "職種・役職、支払を受ける者の区分",
+                    "給与所得控除後の金額・所得控除の額の合計額",
+                    "配偶者・扶養親族の氏名、個人番号、生年月日、区分",
+                    "社会保険料等の金額の内訳、生命保険料・地震保険料等の内訳",
+                    "住宅借入金等特別控除の額・摘要・支払者確認情報"
+                };
+                var adjustmentText = record.AdjustmentYen > 0
+                    ? $"追加徴収方向 {record.AdjustmentYen:N0} 円"
+                    : record.AdjustmentYen < 0
+                        ? $"還付方向 {Math.Abs(record.AdjustmentYen):N0} 円"
+                        : "差額なし";
+                var previewText =
+                    $"源泉徴収票 作成準備プレビュー（{selectedYear}年分）\\n" +
+                    $"【受給者情報】\\n氏名：{record.EmployeeName}\\n所属：{employee.Department}\\n" +
+                    $"【年末調整・給与集計】\\n年間給与収入：{record.AnnualSalaryYen:N0} 円\\n" +
+                    $"年間源泉徴収税額：{record.TotalWithheldYen:N0} 円\\n" +
+                    $"確認済み年税額：{record.ConfirmedAnnualTaxYen:N0} 円\\n" +
+                    $"年末調整差額：{adjustmentText}\\n" +
+                    $"保険料控除入力額：{record.InsuranceDeductionYen:N0} 円\\n扶養人数入力値：{record.DependentCount} 人\\n" +
+                    $"確認メモ：{(string.IsNullOrWhiteSpace(record.Note) ? "（なし）" : record.Note)}\\n\\n" +
+                    "【未登録・未確認の項目】\\n" + string.Join("\\n", missing.Select(x => "・" + x)) +
+                    "\\n\\n注意：これは登録済みデータの確認用プレビューです。国税庁の法定様式そのものではなく、税額計算・控除判定・提出用帳票としての正確性を保証しません。";
+                var previewWindow = new Window
+                {
+                    Title = $"源泉徴収票プレビュー - {record.EmployeeName} ({selectedYear}年)",
+                    Owner = this,
+                    Width = 720,
+                    Height = 760,
+                    MinWidth = 560,
+                    MinHeight = 500,
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                    Content = new DockPanel
+                    {
+                        Margin = new Thickness(16),
+                        Children =
+                        {
+                            new TextBlock
+                            {
+                                Text = "作成準備用・未提出",
+                                FontSize = 16,
+                                FontWeight = FontWeights.Bold,
+                                Foreground = Brushes.DarkOrange,
+                                Margin = new Thickness(0, 0, 0, 12)
+                            },
+                            new TextBox
+                            {
+                                Text = previewText,
+                                IsReadOnly = true,
+                                AcceptsReturn = true,
+                                TextWrapping = TextWrapping.Wrap,
+                                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                                FontFamily = new System.Windows.Media.FontFamily("Yu Gothic UI"),
+                                FontSize = 14,
+                                Padding = new Thickness(12)
+                            }
+                        }
+                    }
+                };
+                previewWindow.ShowDialog();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "プレビュー作成失敗", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        };
+
         saveYearEnd.Click += (_, _) =>
         {
             if (yearEndEmployee.SelectedValue is not long employeeId ||
