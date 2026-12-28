@@ -252,6 +252,25 @@ public sealed class PayrollService
         return rows;
     }
 
+    public YearEndRecord? GetYearEndRecord(long employeeId, int taxYear)
+    {
+        using var db = new SqliteConnection(_connectionString); db.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = """
+            SELECT y.Id,y.EmployeeId,e.Name,y.TaxYear,y.AnnualSalaryYen,y.ConfirmedAnnualTaxYen,
+                y.TotalWithheldYen,y.InsuranceDeductionYen,y.DependentCount,y.AdjustmentYen,y.Note
+            FROM YearEndAdjustments y JOIN Employees e ON e.Id=y.EmployeeId
+            WHERE y.EmployeeId=$employee AND y.TaxYear=$year
+            """;
+        command.Parameters.AddWithValue("$employee", employeeId);
+        command.Parameters.AddWithValue("$year", taxYear);
+        using var reader = command.ExecuteReader();
+        if (!reader.Read()) return null;
+        return new YearEndRecord(reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2),
+            reader.GetInt32(3), reader.GetInt64(4), reader.GetInt64(5), reader.GetInt64(6),
+            reader.GetInt64(7), reader.GetInt32(8), reader.GetInt64(9), reader.GetString(10));
+    }
+
     public void SaveYearEnd(long employeeId, int taxYear, long annualSalary, long confirmedAnnualTax,
         long totalWithheld, long insuranceDeduction, int dependentCount, string note)
     {
